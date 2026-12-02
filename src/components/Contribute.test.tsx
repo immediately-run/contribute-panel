@@ -762,3 +762,207 @@ describe("Contribute — the transcript request checkbox (R3-659)", () => {
     expect(sentParams(0)).not.toHaveProperty("transcriptRequested");
   });
 });
+
+// R3-1434 (GIT_SERVE_SPEC §8a): a git-serve target commits — to the loaded branch or
+// to a new branch the user names. No pull request, fork note or transcript.
+describe("Contribute on a git target (R3-1434)", () => {
+  const gitTarget = (refKind: "branch" | "tag" = "branch") => ({
+    namespace: "garda-8eac99d11f79ac9d47d2",
+    repository: "notes",
+    ref: refKind === "branch" ? "master" : "v1",
+    refKind,
+    commitSha: "c".repeat(40),
+    defaultBranch: "master",
+    provider: "git",
+  });
+  const gitVcs = (over: Record<string, unknown> = {}) => ({
+    target: gitTarget(),
+    defaultSaveMode: "direct",
+    canPushUpstream: true,
+    saveUnavailable: null,
+    // A qualifying agent session: the transcript checkbox would show on GitHub.
+    agentSession: {
+      repo: "r",
+      conversationId: "c",
+      messageCount: 1,
+      running: false,
+    },
+    ...over,
+  });
+
+  it("offers a commit to the loaded branch by default, and a new branch — never a PR or a transcript", () => {
+    sdk.__setVcs(gitVcs());
+    render(<Contribute />);
+    expect(
+      screen.getByRole("button", { name: "Commit to master" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("radio", { name: "Commit to master" }),
+    ).toHaveProperty("checked", true);
+    expect(
+      screen.getByRole("radio", { name: "Commit to a new branch" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/pull request/i)).toBeNull();
+    expect(screen.queryByText(/transcript/i)).toBeNull();
+    expect(screen.queryByText(/fork/i)).toBeNull();
+  });
+
+  it("commits to the loaded branch with mode direct", async () => {
+    sdk.__setVcs(gitVcs());
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("button", { name: "Commit to master" }));
+    await waitFor(() => expect(sdk.contribute).toHaveBeenCalledTimes(1));
+    expect(sdk.contribute.mock.calls[0][0]).toEqual({
+      commitMessage: "Update",
+      mode: "direct",
+    });
+  });
+
+  it("a new branch waits for its name, then commits with mode pr and that name", async () => {
+    sdk.__setVcs(gitVcs());
+    render(<Contribute />);
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Commit to a new branch" }),
+    );
+    const save = screen.getByRole("button", {
+      name: "Commit to a new branch",
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText("Name of the new branch"), {
+      target: { value: "topic" },
+    });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(sdk.contribute).toHaveBeenCalledTimes(1));
+    expect(sdk.contribute.mock.calls[0][0]).toEqual({
+      commitMessage: "Update",
+      mode: "pr",
+      branchName: "topic",
+    });
+  });
+
+  it("a tag offers only a new branch, and says why", () => {
+    sdk.__setVcs(gitVcs({ target: gitTarget("tag"), defaultSaveMode: "pr" }));
+    render(<Contribute />);
+    expect(screen.queryByRole("radio", { name: /Commit to v1/ })).toBeNull();
+    expect(
+      screen.getByText(/This copy is a tag, which cannot be committed to/),
+    ).toBeTruthy();
+  });
+
+  it("the host's unavailable sentence shows, and the save is disabled", () => {
+    const why =
+      "The git-serve server does not take commits: it was not started with --allow-commit.";
+    sdk.__setVcs(gitVcs({ saveUnavailable: why, canPushUpstream: false }));
+    render(<Contribute />);
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Commit to master",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("while the host asks the commit gates, the save waits and says so (2-r2-0)", () => {
+    const vcs: Record<string, unknown> = gitVcs({ canPushUpstream: null });
+    delete vcs.saveUnavailable;
+    sdk.__setVcs(vcs);
+    render(<Contribute />);
+    expect(screen.getByText("Checking whether the server takes commits…")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Commit to master" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a moved branch offers Refresh and retry (refreshFirst) and a new branch", async () => {
+    sdk.__setVcs(gitVcs());
+    sdk.__setEvents([
+      { stage: "create-commit" },
+      {
+        stage: "error",
+        message: "master moved on the server.",
+        recoverable: true,
+        recovery: "refresh-and-retry",
+      },
+    ]);
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("button", { name: "Commit to master" }));
+    const retry = await screen.findByRole("button", {
+      name: "Refresh and retry",
+    });
+    expect(
+      screen.getAllByRole("button", { name: "Commit to a new branch" }).length,
+    ).toBe(1);
+    sdk.__setEvents([{ stage: "done", commitSha: "d".repeat(40) }]);
+    fireEvent.click(retry);
+    await waitFor(() => expect(sdk.contribute).toHaveBeenCalledTimes(2));
+    expect(sdk.contribute.mock.calls[1][0]).toEqual({
+      commitMessage: "Update",
+      mode: "direct",
+      refreshFirst: true,
+    });
+  });
+
+  it("in flight, the save reads Committing… at every stage (round 1: 1-A-2, 1-B-3)", async () => {
+    sdk.__setVcs(gitVcs());
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sdk.contribute.mockImplementationOnce(async function* () {
+      yield { stage: "create-commit" };
+      yield { stage: "commit-pushed", ref: "master", commitSha: "d".repeat(40) };
+      await held;
+      yield { stage: "done", commitSha: "d".repeat(40) };
+    });
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("button", { name: "Commit to master" }));
+    const busy = await screen.findByRole("button", { name: "Committing…" });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Pushing the commit|Creating the commit/)).toBeNull();
+    release();
+    await screen.findByText(/Committed/);
+  });
+
+  it("a taken or refused new-branch name offers no force-update: the host has none for git (1-A-1, 1-B-2)", async () => {
+    sdk.__setVcs(gitVcs());
+    sdk.__setEvents([
+      { stage: "create-commit" },
+      { stage: "error", message: "A branch named topic already exists.", recoverable: true, recovery: "use-different-name" },
+    ]);
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("radio", { name: "Commit to a new branch" }));
+    fireEvent.change(screen.getByPlaceholderText("Name of the new branch"), { target: { value: "topic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit to a new branch" }));
+    await screen.findByText("Edit the branch name above and save again.");
+    expect(screen.queryByText(/Update the existing branch instead/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("switch-to-pr on git turns the form to a new branch and sends nothing more (1-A-3)", async () => {
+    sdk.__setVcs(gitVcs());
+    sdk.__setEvents([
+      { stage: "error", message: "master also changed a.ts.", recoverable: true, recovery: "switch-to-pr" },
+    ]);
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("button", { name: "Commit to master" }));
+    await screen.findByText("master also changed a.ts.");
+    expect(screen.queryByRole("button", { name: /pull request/i })).toBeNull();
+    const recover = screen
+      .getAllByRole("button", { name: "Commit to a new branch" })
+      .find((b) => b.className.includes("ct-retry"))!;
+    fireEvent.click(recover);
+    expect(screen.getByRole("radio", { name: "Commit to a new branch" })).toHaveProperty("checked", true);
+    expect(screen.getByPlaceholderText("Name of the new branch")).toBeTruthy();
+    expect(sdk.contribute).toHaveBeenCalledTimes(1);
+  });
+
+  it("the done line names the short sha with no GitHub link", async () => {
+    sdk.__setVcs(gitVcs());
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("button", { name: "Commit to master" }));
+    await screen.findByText(/Committed/);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(/ccccccc/)).toBeTruthy();
+  });
+});

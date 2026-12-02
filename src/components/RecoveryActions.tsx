@@ -5,6 +5,7 @@
 // force and the CT-6 resume stay the app's deliberate act).
 import type { ContributeMode, ContributeOptions } from "@immediately-run/sdk";
 import type { RecoveryPlan } from "../lib/recovery";
+import { GIT_NEW_BRANCH_LABEL } from "../lib/saveOptions";
 
 export interface RecoveryActionsProps {
   plan: Exclude<RecoveryPlan, null>;
@@ -25,6 +26,12 @@ export default function RecoveryActions({
   forceUpdate,
   setForceUpdate,
 }: RecoveryActionsProps) {
+  // A git new branch must be named first: the button only switches the form to it.
+  const newBranchButton = (
+    <button type="button" className="ct-retry" onClick={() => setMode("pr")}>
+      {GIT_NEW_BRANCH_LABEL}
+    </button>
+  );
   switch (plan.action) {
     case "open-pr":
       // CT-6: the branch is already pushed — resume with the event's context,
@@ -40,6 +47,8 @@ export default function RecoveryActions({
           Open the pull request
         </button>
       );
+    case "commit-to-new-branch":
+      return newBranchButton;
     case "switch-to-pr":
       // CT-3: a direct commit lost the fast-forward race — offer a new branch + PR.
       return (
@@ -57,9 +66,7 @@ export default function RecoveryActions({
     case "use-different-name":
       return (
         <div className="ct-recovery-hint">
-          <p>
-            The branch name is already taken — edit it above and save again.
-          </p>
+          <p>{plan.hint}</p>
           {plan.canForce && (
             <label className="ct-radio">
               <input
@@ -71,6 +78,25 @@ export default function RecoveryActions({
             </label>
           )}
         </div>
+      );
+    case "refresh-and-retry":
+      // GIT_SERVE_SPEC §8: the branch moved on the server. Refresh and commit again
+      // (the host refuses if the branch moved in a file this copy changes), or
+      // commit to a new branch. Only the user starts either.
+      return (
+        <>
+          <button
+            type="button"
+            className="ct-retry"
+            onClick={() => {
+              setMode("direct");
+              rerun({ mode: "direct", refreshFirst: true });
+            }}
+          >
+            Refresh and retry
+          </button>{" "}
+          {newBranchButton}
+        </>
       );
     case "retry":
       // The existing retry affordance is the Save button — nothing new renders.
