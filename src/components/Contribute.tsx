@@ -15,7 +15,12 @@ import {
 } from "@immediately-run/sdk";
 import { openExternalLink } from "../lib/externalLink";
 import { recoveryPlan, type RecoveryPlan } from "../lib/recovery";
-import { BRANCH_NAME_PLACEHOLDER, saveOptions } from "../lib/saveOptions";
+import {
+  BRANCH_NAME_PLACEHOLDER,
+  GIT_BRANCH_NAME_PLACEHOLDER,
+  isGitTarget,
+  saveOptions,
+} from "../lib/saveOptions";
 import { commitLanded } from "../lib/transcriptSpend";
 import RecoveryActions from "./RecoveryActions";
 import "./Contribute.css";
@@ -84,6 +89,12 @@ export default function Contribute() {
   // R3-964/986 (CONTRIBUTE_SPEC §15.0): the save mode facts ride the host's
   // VcsState push — no app-side GitHub call. Absent facts render today's form.
   const vcs = useVcsState();
+  // GIT_SERVE_SPEC §8a: a git-serve target saves as a commit — to the loaded branch,
+  // or to a new branch the user names. No pull request, fork or transcript.
+  const git = isGitTarget(vcs);
+  // The host's sentence when a save would be refused before it starts (a git
+  // target's commit gate); the save is disabled while it stands.
+  const saveUnavailable = vcs.saveUnavailable ?? null;
   // The default (rule 4) applies when the fact first arrives — and re-applies
   // if the host's answer CHANGES before the user chooses — but never
   // overwrites a choice the user has made. (Adjusted during render, the
@@ -106,7 +117,9 @@ export default function Contribute() {
   // …and while the probe is still out (null), the direct radio is disabled, not
   // hidden — the choice exists, its answer is not in yet.
   const pushUnknown = vcs.canPushUpstream === null;
-  const directHidden = openPR !== null || nonBranchTarget || noPush;
+  // On a git target the push facts are the commit gates, which `saveUnavailable`
+  // reports: only the ref kind hides the commit to the loaded branch.
+  const directHidden = git ? nonBranchTarget : openPR !== null || nonBranchTarget || noPush;
   // A hidden radio can't stay checked (same render-time adjustment as above).
   if (directHidden && mode === "direct") setMode("pr");
   // A refused outward link (the install/PR anchors) renders here — BESIDE the
@@ -129,12 +142,12 @@ export default function Contribute() {
   // per the SDK's contract) or the reader's explicit choice — re-read on every
   // render. Hiding clears the tick: a tick made in a PR mode must not survive a
   // switch to direct and back.
-  const transcriptVisible = hasAgentSession && mode === "pr";
+  const transcriptVisible = hasAgentSession && mode === "pr" && !git;
   if (!transcriptVisible && transcriptRequested) setTranscriptRequested(false);
   // The direct-commit link, built once from target (R3-986): the done phase's
   // href and its openExternalLink call share this spelling (R6).
   const commitUrl =
-    phase.kind === "done" && vcs.target
+    phase.kind === "done" && vcs.target && !git
       ? `https://github.com/${vcs.target.namespace}/${vcs.target.repository}/commit/${phase.result.commitSha}`
       : null;
   // R3-985: validate the typed name once non-empty; an invalid one shows the reason
@@ -143,10 +156,13 @@ export default function Contribute() {
   // must not silently disable the commit (round-1 review).
   const branchCheck =
     mode === "pr" && !openPR && branchName.trim() !== ""
-      ? saveOptions({ message, branchName, mode })
+      ? saveOptions({ message, branchName, mode, git })
       : null;
   const branchError =
     branchCheck && !branchCheck.ok ? branchCheck.reason : null;
+  // A git new branch has no default name: the save waits for one (no error shown
+  // for a field the user has not typed in yet).
+  const gitNeedsName = git && mode === "pr" && branchName.trim() === "";
 
   // Hoisted: the compiler's dep inference wants the member expression, not a
   // property path into it (react-hooks/preserve-manual-memoization).
@@ -169,6 +185,7 @@ export default function Contribute() {
         branchName: openPR ? "" : branchName,
         mode: over.mode ?? mode,
         transcriptRequested,
+        git,
       });
       // The bail is NOT unreachable (round-2 review): the Save button's
       // disabled-save guard holds for it, but the recovery buttons and the
@@ -273,7 +290,7 @@ export default function Contribute() {
         });
       }
     },
-    [message, branchName, mode, forceUpdate, transcriptRequested, openPR, targetRef],
+    [message, branchName, mode, forceUpdate, transcriptRequested, openPR, targetRef, git],
   );
 
   const errorHint = useMemo(() => {
@@ -340,7 +357,7 @@ export default function Contribute() {
           <input
             className="ct-input"
             value={branchName}
-            placeholder={BRANCH_NAME_PLACEHOLDER}
+            placeholder={git ? GIT_BRANCH_NAME_PLACEHOLDER : BRANCH_NAME_PLACEHOLDER}
             onChange={(e) => setBranchName(e.target.value)}
             disabled={busy}
           />
@@ -359,14 +376,19 @@ export default function Contribute() {
         </div>
       ) : (
         <>
-          {nonBranchTarget && vcs.target && (
+          {nonBranchTarget && vcs.target && git && (
+            <div className="ct-note" role="status">
+              This copy is a {vcs.target.refKind}, which cannot be committed to: commit to a new branch.
+            </div>
+          )}
+          {nonBranchTarget && vcs.target && !git && (
             <div className="ct-note" role="status">
               {vcs.target.defaultBranch
                 ? `PR will target default branch ${vcs.target.defaultBranch} (loaded ref is a ${vcs.target.refKind}).`
                 : `PR will target the default branch (loaded ref is a ${vcs.target.refKind}).`}
             </div>
           )}
-          {noPush && (
+          {noPush && !git && (
             <div className="ct-note" role="status">
               No push access to {vcs.target ? `${vcs.target.namespace}/${vcs.target.repository}` : "the upstream repository"}{" "}
               — the PR opens from your fork.
@@ -384,7 +406,7 @@ export default function Contribute() {
                 }}
                 disabled={busy}
               />
-              Pull request
+              {git ? "Commit to a new branch" : "Pull request"}
             </label>
             {!directHidden && (
               <label className="ct-radio">
@@ -396,9 +418,9 @@ export default function Contribute() {
                     setMode("direct");
                     setModeTouched(true);
                   }}
-                  disabled={busy || pushUnknown}
+                  disabled={busy || (pushUnknown && !git)}
                 />
-                Commit directly
+                {git && vcs.target ? `Commit to ${vcs.target.ref}` : "Commit directly"}
               </label>
             )}
           </div>
@@ -417,19 +439,29 @@ export default function Contribute() {
         </label>
       )}
 
+      {saveUnavailable !== null && (
+        <div className="ct-note" role="status">
+          {saveUnavailable}
+        </div>
+      )}
+
       <button
         type="button"
         className="ct-save"
         onClick={() => void run()}
-        disabled={busy || nothingToSave || branchError !== null}
+        disabled={busy || nothingToSave || branchError !== null || gitNeedsName || saveUnavailable !== null}
       >
         {busy
           ? (STAGE_LABEL[phase.stage] ?? "Saving…")
-          : openPR
-            ? `Update PR #${openPR.number}`
-            : mode === "direct"
-              ? "Commit"
-              : "Open pull request"}
+          : git
+            ? mode === "direct" && vcs.target
+              ? `Commit to ${vcs.target.ref}`
+              : "Commit to a new branch"
+            : openPR
+              ? `Update PR #${openPR.number}`
+              : mode === "direct"
+                ? "Commit"
+                : "Open pull request"}
       </button>
 
       {phase.kind === "needs-install" && (
@@ -515,6 +547,7 @@ export default function Contribute() {
               setMode={setMode}
               forceUpdate={forceUpdate}
               setForceUpdate={setForceUpdate}
+              git={git}
             />
           )}
         </div>

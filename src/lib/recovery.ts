@@ -12,6 +12,9 @@ export type RecoveryPlan =
   | { action: "switch-to-pr" }
   | { action: "use-different-name"; canForce: boolean }
   | { action: "retry" }
+  /** A git target's branch moved on the server: refresh to its head and commit
+   *  again, or commit to a new branch (GIT_SERVE_SPEC §8a). */
+  | { action: "refresh-and-retry" }
   | null;
 
 /** Map the error event to the recovery plan. `typedBranchName` is whether the
@@ -24,6 +27,8 @@ export function recoveryPlan(
   switch (ev.recovery) {
     case "retry":
       return { action: "retry" };
+    case "refresh-and-retry":
+      return { action: "refresh-and-retry" };
     case "switch-to-pr":
       return { action: "switch-to-pr" };
     case "use-different-name":

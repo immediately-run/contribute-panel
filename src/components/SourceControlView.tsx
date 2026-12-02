@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import type { VcsChange, VcsState } from "@immediately-run/sdk";
 import { openExternalLink } from "../lib/externalLink";
+import { isGitTarget } from "../lib/saveOptions";
 import "./SourceControlView.css";
 
 /** How long the reset stays "armed" after the first click before it disarms. */
@@ -107,7 +108,13 @@ export const SourceControlView: React.FC<SourceControlViewProps> = ({
     await onReset();
   };
 
-  const branchLabel = branch ? branch.name : "no branch yet";
+  // A git-serve target has no immediately.run branch of its own: the copy IS the
+  // loaded ref, and a save commits to it (GIT_SERVE_SPEC §8a).
+  const branchLabel = branch
+    ? branch.name
+    : isGitTarget(state) && state.target
+      ? state.target.ref
+      : "no branch yet";
 
   return (
     <div className="scp">

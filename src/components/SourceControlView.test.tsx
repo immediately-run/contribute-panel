@@ -130,6 +130,17 @@ describe("SourceControlView — the VcsState facts (R3-987)", () => {
     },
   };
 
+  it("a git target with no branch record names the loaded ref, never 'no branch yet' (R3-1434)", () => {
+    const git: VcsState = {
+      ...withTarget,
+      branch: null,
+      target: { ...withTarget.target!, provider: "git" },
+    };
+    render(<SourceControlView state={git} onRefresh={() => {}} onReset={() => {}} />);
+    expect(screen.queryByText(/no branch yet/)).toBeNull();
+    expect(screen.getAllByText(/feature\/x/).length).toBeGreaterThan(0);
+  });
+
   it("the repo header shows namespace/repository@ref and the loaded sha7", () => {
     render(<SourceControlView state={withTarget} onRefresh={() => {}} onReset={() => {}} />);
     expect(screen.getByText("acme/widgets@feature/x")).toBeTruthy();

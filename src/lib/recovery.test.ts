@@ -47,6 +47,12 @@ describe("recoveryPlan (CONTRIBUTE_SPEC §12)", () => {
     expect(recoveryPlan({ recovery: "open-pr" }, true)).toBeNull();
   });
 
+  it("refresh-and-retry (a git target's moved branch) is its own plan", () => {
+    expect(recoveryPlan({ recovery: "refresh-and-retry" }, false)).toEqual({
+      action: "refresh-and-retry",
+    });
+  });
+
   it("an absent or unknown recovery is the bare message", () => {
     expect(recoveryPlan({}, true)).toBeNull();
     expect(recoveryPlan({ recovery: "teleport" as never }, true)).toBeNull();

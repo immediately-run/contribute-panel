@@ -15,7 +15,7 @@
     "verify": "npm run lint && npm run test && npm run build"
   },
   "dependencies": {
-    "@immediately-run/sdk": "^0.87.1",
+    "@immediately-run/sdk": "^0.99.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },

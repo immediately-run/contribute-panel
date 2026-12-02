@@ -16,6 +16,9 @@ export interface RecoveryActionsProps {
   /** §8.8: the force checkbox's state (only offered with a typed name). */
   forceUpdate: boolean;
   setForceUpdate: (v: boolean) => void;
+  /** A git-serve target (GIT_SERVE_SPEC §8a): no pull requests, so "switch to a PR"
+   *  is a commit to a new branch, which the user names before saving. */
+  git: boolean;
 }
 
 export default function RecoveryActions({
@@ -24,7 +27,14 @@ export default function RecoveryActions({
   setMode,
   forceUpdate,
   setForceUpdate,
+  git,
 }: RecoveryActionsProps) {
+  // A git new branch must be named first: the button only switches the form to it.
+  const newBranchButton = (
+    <button type="button" className="ct-retry" onClick={() => setMode("pr")}>
+      Commit to a new branch
+    </button>
+  );
   switch (plan.action) {
     case "open-pr":
       // CT-6: the branch is already pushed — resume with the event's context,
@@ -41,6 +51,7 @@ export default function RecoveryActions({
         </button>
       );
     case "switch-to-pr":
+      if (git) return newBranchButton;
       // CT-3: a direct commit lost the fast-forward race — offer a new branch + PR.
       return (
         <button
@@ -71,6 +82,25 @@ export default function RecoveryActions({
             </label>
           )}
         </div>
+      );
+    case "refresh-and-retry":
+      // GIT_SERVE_SPEC §8: the branch moved on the server. Refresh and commit again
+      // (the host refuses if the branch moved in a file this copy changes), or
+      // commit to a new branch. Only the user starts either.
+      return (
+        <>
+          <button
+            type="button"
+            className="ct-retry"
+            onClick={() => {
+              setMode("direct");
+              rerun({ mode: "direct", refreshFirst: true });
+            }}
+          >
+            Refresh and retry
+          </button>{" "}
+          {newBranchButton}
+        </>
       );
     case "retry":
       // The existing retry affordance is the Save button — nothing new renders.
