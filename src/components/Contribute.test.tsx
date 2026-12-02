@@ -894,6 +894,60 @@ describe("Contribute on a git target (R3-1434)", () => {
     });
   });
 
+  it("in flight, the save reads Committing… at every stage (round 1: 1-A-2, 1-B-3)", async () => {
+    sdk.__setVcs(gitVcs());
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    sdk.contribute.mockImplementationOnce(async function* () {
+      yield { stage: "create-commit" };
+      yield { stage: "commit-pushed", ref: "master", commitSha: "d".repeat(40) };
+      await held;
+      yield { stage: "done", commitSha: "d".repeat(40) };
+    });
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("button", { name: "Commit to master" }));
+    const busy = await screen.findByRole("button", { name: "Committing…" });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Pushing the commit|Creating the commit/)).toBeNull();
+    release();
+    await screen.findByText(/Committed/);
+  });
+
+  it("a taken or refused new-branch name offers no force-update: the host has none for git (1-A-1, 1-B-2)", async () => {
+    sdk.__setVcs(gitVcs());
+    sdk.__setEvents([
+      { stage: "create-commit" },
+      { stage: "error", message: "A branch named topic already exists.", recoverable: true, recovery: "use-different-name" },
+    ]);
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("radio", { name: "Commit to a new branch" }));
+    fireEvent.change(screen.getByPlaceholderText("Name of the new branch"), { target: { value: "topic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Commit to a new branch" }));
+    await screen.findByText("Edit the branch name above and save again.");
+    expect(screen.queryByText(/Update the existing branch instead/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("switch-to-pr on git turns the form to a new branch and sends nothing more (1-A-3)", async () => {
+    sdk.__setVcs(gitVcs());
+    sdk.__setEvents([
+      { stage: "error", message: "master also changed a.ts.", recoverable: true, recovery: "switch-to-pr" },
+    ]);
+    render(<Contribute />);
+    fireEvent.click(screen.getByRole("button", { name: "Commit to master" }));
+    await screen.findByText("master also changed a.ts.");
+    expect(screen.queryByRole("button", { name: /pull request/i })).toBeNull();
+    const recover = screen
+      .getAllByRole("button", { name: "Commit to a new branch" })
+      .find((b) => b.className.includes("ct-retry"))!;
+    fireEvent.click(recover);
+    expect(screen.getByRole("radio", { name: "Commit to a new branch" })).toHaveProperty("checked", true);
+    expect(screen.getByPlaceholderText("Name of the new branch")).toBeTruthy();
+    expect(sdk.contribute).toHaveBeenCalledTimes(1);
+  });
+
   it("the done line names the short sha with no GitHub link", async () => {
     sdk.__setVcs(gitVcs());
     render(<Contribute />);

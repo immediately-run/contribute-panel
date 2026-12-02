@@ -18,6 +18,9 @@ import { recoveryPlan, type RecoveryPlan } from "../lib/recovery";
 import {
   BRANCH_NAME_PLACEHOLDER,
   GIT_BRANCH_NAME_PLACEHOLDER,
+  GIT_COMMITTING_LABEL,
+  GIT_NEW_BRANCH_LABEL,
+  gitSaveForm,
   isGitTarget,
   saveOptions,
 } from "../lib/saveOptions";
@@ -92,9 +95,6 @@ export default function Contribute() {
   // GIT_SERVE_SPEC §8a: a git-serve target saves as a commit — to the loaded branch,
   // or to a new branch the user names. No pull request, fork or transcript.
   const git = isGitTarget(vcs);
-  // The host's sentence when a save would be refused before it starts (a git
-  // target's commit gate); the save is disabled while it stands.
-  const saveUnavailable = vcs.saveUnavailable ?? null;
   // The default (rule 4) applies when the fact first arrives — and re-applies
   // if the host's answer CHANGES before the user chooses — but never
   // overwrites a choice the user has made. (Adjusted during render, the
@@ -117,9 +117,14 @@ export default function Contribute() {
   // …and while the probe is still out (null), the direct radio is disabled, not
   // hidden — the choice exists, its answer is not in yet.
   const pushUnknown = vcs.canPushUpstream === null;
-  // On a git target the push facts are the commit gates, which `saveUnavailable`
-  // reports: only the ref kind hides the commit to the loaded branch.
-  const directHidden = git ? nonBranchTarget : openPR !== null || nonBranchTarget || noPush;
+  // What a git target's form offers (`gitSaveForm`): its push facts are the commit
+  // gates, which `saveUnavailable` carries, so only the ref kind hides the commit
+  // to the loaded branch.
+  const gitForm =
+    git && vcs.target
+      ? gitSaveForm({ target: vcs.target, saveUnavailable: vcs.saveUnavailable, mode, branchName })
+      : null;
+  const directHidden = gitForm ? gitForm.direct === null : openPR !== null || nonBranchTarget || noPush;
   // A hidden radio can't stay checked (same render-time adjustment as above).
   if (directHidden && mode === "direct") setMode("pr");
   // A refused outward link (the install/PR anchors) renders here — BESIDE the
@@ -160,9 +165,6 @@ export default function Contribute() {
       : null;
   const branchError =
     branchCheck && !branchCheck.ok ? branchCheck.reason : null;
-  // A git new branch has no default name: the save waits for one (no error shown
-  // for a field the user has not typed in yet).
-  const gitNeedsName = git && mode === "pr" && branchName.trim() === "";
 
   // Hoisted: the compiler's dep inference wants the member expression, not a
   // property path into it (react-hooks/preserve-manual-memoization).
@@ -245,6 +247,7 @@ export default function Contribute() {
               plan: recoveryPlan(
                 ev,
                 branchName.trim() !== "" && (over.mode ?? mode) === "pr",
+                git,
               ),
             });
             return;
@@ -376,19 +379,19 @@ export default function Contribute() {
         </div>
       ) : (
         <>
-          {nonBranchTarget && vcs.target && git && (
+          {gitForm?.nonBranchNote && (
             <div className="ct-note" role="status">
-              This copy is a {vcs.target.refKind}, which cannot be committed to: commit to a new branch.
+              {gitForm.nonBranchNote}
             </div>
           )}
-          {nonBranchTarget && vcs.target && !git && (
+          {nonBranchTarget && vcs.target && !gitForm && (
             <div className="ct-note" role="status">
               {vcs.target.defaultBranch
                 ? `PR will target default branch ${vcs.target.defaultBranch} (loaded ref is a ${vcs.target.refKind}).`
                 : `PR will target the default branch (loaded ref is a ${vcs.target.refKind}).`}
             </div>
           )}
-          {noPush && !git && (
+          {noPush && !gitForm && (
             <div className="ct-note" role="status">
               No push access to {vcs.target ? `${vcs.target.namespace}/${vcs.target.repository}` : "the upstream repository"}{" "}
               — the PR opens from your fork.
@@ -406,7 +409,7 @@ export default function Contribute() {
                 }}
                 disabled={busy}
               />
-              {git ? "Commit to a new branch" : "Pull request"}
+              {gitForm ? GIT_NEW_BRANCH_LABEL : "Pull request"}
             </label>
             {!directHidden && (
               <label className="ct-radio">
@@ -418,9 +421,9 @@ export default function Contribute() {
                     setMode("direct");
                     setModeTouched(true);
                   }}
-                  disabled={busy || (pushUnknown && !git)}
+                  disabled={busy || (pushUnknown && !gitForm)}
                 />
-                {git && vcs.target ? `Commit to ${vcs.target.ref}` : "Commit directly"}
+                {gitForm?.direct ? gitForm.direct.label : "Commit directly"}
               </label>
             )}
           </div>
@@ -439,9 +442,9 @@ export default function Contribute() {
         </label>
       )}
 
-      {saveUnavailable !== null && (
+      {gitForm?.blocked?.kind === "unavailable" && (
         <div className="ct-note" role="status">
-          {saveUnavailable}
+          {gitForm.blocked.sentence}
         </div>
       )}
 
@@ -449,14 +452,14 @@ export default function Contribute() {
         type="button"
         className="ct-save"
         onClick={() => void run()}
-        disabled={busy || nothingToSave || branchError !== null || gitNeedsName || saveUnavailable !== null}
+        disabled={busy || nothingToSave || branchError !== null || (gitForm?.blocked ?? null) !== null}
       >
         {busy
-          ? (STAGE_LABEL[phase.stage] ?? "Saving…")
-          : git
-            ? mode === "direct" && vcs.target
-              ? `Commit to ${vcs.target.ref}`
-              : "Commit to a new branch"
+          ? gitForm
+            ? GIT_COMMITTING_LABEL
+            : (STAGE_LABEL[phase.stage] ?? "Saving…")
+          : gitForm
+            ? gitForm.saveLabel
             : openPR
               ? `Update PR #${openPR.number}`
               : mode === "direct"
@@ -547,7 +550,6 @@ export default function Contribute() {
               setMode={setMode}
               forceUpdate={forceUpdate}
               setForceUpdate={setForceUpdate}
-              git={git}
             />
           )}
         </div>

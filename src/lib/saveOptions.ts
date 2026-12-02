@@ -39,6 +39,52 @@ export const GIT_BRANCH_NAME_REQUIRED = 'Name the new branch to commit to.';
 export const isGitTarget = (state: Pick<VcsState, 'target'>): boolean =>
   state.target?.provider === 'git';
 
+/** The new-branch choice, on its radio, its save button and its recovery button. */
+export const GIT_NEW_BRANCH_LABEL = 'Commit to a new branch';
+/** The save button while a git save is in flight, whatever stage it is at. */
+export const GIT_COMMITTING_LABEL = 'Committing…';
+
+/** What the save form of a git target offers (GIT_SERVE_SPEC §8a), decided here so
+ *  the component only renders it. */
+export interface GitSaveForm {
+  /** The commit to the loaded ref: offered on a branch only, with its label. */
+  direct: { label: string } | null;
+  /** The note a tag or commit load shows: it cannot be committed to. */
+  nonBranchNote: string | null;
+  /** The save button's label when idle, for the chosen mode. */
+  saveLabel: string;
+  /** Why the save is disabled: the host's sentence (shown), or a new branch with
+   *  no name yet (not shown: the empty field says it). Null when it is enabled. */
+  blocked: { kind: 'unavailable'; sentence: string } | { kind: 'needs-name' } | null;
+}
+
+export const gitSaveForm = (input: {
+  target: NonNullable<VcsState['target']>;
+  /** `VcsState.saveUnavailable`; absent (an older host) reads as available. */
+  saveUnavailable: string | null | undefined;
+  mode: ContributeMode;
+  branchName: string;
+}): GitSaveForm => {
+  const onBranch = input.target.refKind === 'branch';
+  const direct = onBranch ? { label: `Commit to ${input.target.ref}` } : null;
+  // A tag or commit has no direct commit: the mode is a new branch whatever was asked.
+  const mode: ContributeMode = direct ? input.mode : 'pr';
+  const unavailable = input.saveUnavailable ?? null;
+  return {
+    direct,
+    nonBranchNote: onBranch
+      ? null
+      : `This copy is a ${input.target.refKind}, which cannot be committed to: commit to a new branch.`,
+    saveLabel: mode === 'direct' && direct ? direct.label : GIT_NEW_BRANCH_LABEL,
+    blocked:
+      unavailable !== null
+        ? { kind: 'unavailable', sentence: unavailable }
+        : mode === 'pr' && input.branchName.trim() === ''
+          ? { kind: 'needs-name' }
+          : null,
+  };
+};
+
 export function saveOptions(input: SaveOptionsInput): SaveOptions {
   // The name is PR-mode only: direct commits land on the loaded branch, so a stale
   // typed name is IGNORED there — never validated, never sent (round-1 review: a

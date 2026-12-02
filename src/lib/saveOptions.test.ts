@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GIT_BRANCH_NAME_REQUIRED, isGitTarget, saveOptions } from './saveOptions';
+import { GIT_BRANCH_NAME_REQUIRED, GIT_NEW_BRANCH_LABEL, gitSaveForm, isGitTarget, saveOptions } from './saveOptions';
 
 describe('saveOptions (R3-985)', () => {
   it('a valid branch name rides along in PR mode', () => {
@@ -101,5 +101,57 @@ describe('isGitTarget (R3-1434)', () => {
     ['no target', null, false],
   ])('%s → %s', (_label, t, expected) => {
     expect(isGitTarget({ target: t })).toBe(expected);
+  });
+});
+
+// R3-1434 (GIT_SERVE_SPEC §8a): what a git target's form offers, per ref kind.
+describe('gitSaveForm (R3-1434)', () => {
+  const target = (refKind: 'branch' | 'tag' | 'commit', ref = 'main') => ({
+    namespace: 'n',
+    repository: 'r',
+    ref,
+    refKind,
+    commitSha: 'c'.repeat(40),
+    defaultBranch: 'main',
+    provider: 'git' as const,
+  });
+
+  it('a branch offers the commit to it, labelled with its name, and the new branch', () => {
+    const form = gitSaveForm({ target: target('branch', 'master'), saveUnavailable: null, mode: 'direct', branchName: '' });
+    expect(form).toEqual({ direct: { label: 'Commit to master' }, nonBranchNote: null, saveLabel: 'Commit to master', blocked: null });
+    expect(gitSaveForm({ target: target('branch', 'master'), saveUnavailable: null, mode: 'pr', branchName: 'x' }).saveLabel).toBe(
+      GIT_NEW_BRANCH_LABEL,
+    );
+  });
+
+  it.each(['tag', 'commit'] as const)('a %s offers only a new branch, says why, and waits for a name', (refKind) => {
+    const form = gitSaveForm({ target: target(refKind, 'v1'), saveUnavailable: null, mode: 'direct', branchName: '' });
+    expect(form.direct).toBeNull();
+    expect(form.nonBranchNote).toBe(`This copy is a ${refKind}, which cannot be committed to: commit to a new branch.`);
+    expect(form.saveLabel).toBe(GIT_NEW_BRANCH_LABEL);
+    expect(form.blocked).toEqual({ kind: 'needs-name' });
+  });
+
+  it("the host's sentence blocks the save, before a missing name does", () => {
+    const why = 'The git-serve server does not take commits: it was not started with --allow-commit.';
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: why, mode: 'pr', branchName: '' }).blocked).toEqual({
+      kind: 'unavailable',
+      sentence: why,
+    });
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: why, mode: 'direct', branchName: '' }).blocked).toEqual({
+      kind: 'unavailable',
+      sentence: why,
+    });
+  });
+
+  it('an older host (no saveUnavailable) reads as available', () => {
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: undefined, mode: 'direct', branchName: '' }).blocked).toBeNull();
+  });
+
+  it('a new branch with only whitespace for a name waits; a named one does not', () => {
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: null, mode: 'pr', branchName: '  ' }).blocked).toEqual({
+      kind: 'needs-name',
+    });
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: null, mode: 'pr', branchName: 'topic' }).blocked).toBeNull();
   });
 });

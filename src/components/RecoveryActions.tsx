@@ -5,6 +5,7 @@
 // force and the CT-6 resume stay the app's deliberate act).
 import type { ContributeMode, ContributeOptions } from "@immediately-run/sdk";
 import type { RecoveryPlan } from "../lib/recovery";
+import { GIT_NEW_BRANCH_LABEL } from "../lib/saveOptions";
 
 export interface RecoveryActionsProps {
   plan: Exclude<RecoveryPlan, null>;
@@ -16,9 +17,6 @@ export interface RecoveryActionsProps {
   /** §8.8: the force checkbox's state (only offered with a typed name). */
   forceUpdate: boolean;
   setForceUpdate: (v: boolean) => void;
-  /** A git-serve target (GIT_SERVE_SPEC §8a): no pull requests, so "switch to a PR"
-   *  is a commit to a new branch, which the user names before saving. */
-  git: boolean;
 }
 
 export default function RecoveryActions({
@@ -27,12 +25,11 @@ export default function RecoveryActions({
   setMode,
   forceUpdate,
   setForceUpdate,
-  git,
 }: RecoveryActionsProps) {
   // A git new branch must be named first: the button only switches the form to it.
   const newBranchButton = (
     <button type="button" className="ct-retry" onClick={() => setMode("pr")}>
-      Commit to a new branch
+      {GIT_NEW_BRANCH_LABEL}
     </button>
   );
   switch (plan.action) {
@@ -50,8 +47,9 @@ export default function RecoveryActions({
           Open the pull request
         </button>
       );
+    case "commit-to-new-branch":
+      return newBranchButton;
     case "switch-to-pr":
-      if (git) return newBranchButton;
       // CT-3: a direct commit lost the fast-forward race — offer a new branch + PR.
       return (
         <button
@@ -68,9 +66,7 @@ export default function RecoveryActions({
     case "use-different-name":
       return (
         <div className="ct-recovery-hint">
-          <p>
-            The branch name is already taken — edit it above and save again.
-          </p>
+          <p>{plan.hint}</p>
           {plan.canForce && (
             <label className="ct-radio">
               <input
