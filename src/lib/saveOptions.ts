@@ -53,15 +53,26 @@ export interface GitSaveForm {
   nonBranchNote: string | null;
   /** The save button's label when idle, for the chosen mode. */
   saveLabel: string;
-  /** Why the save is disabled: the host's sentence (shown), or a new branch with
-   *  no name yet (not shown: the empty field says it). Null when it is enabled. */
-  blocked: { kind: 'unavailable'; sentence: string } | { kind: 'needs-name' } | null;
+  /** Why the save is disabled: the host's sentence (shown); the host still asking
+   *  the commit gates (shown as `GIT_CHECKING_TEXT`); or a new branch with no name
+   *  yet (not shown: the empty field says it). Null when it is enabled. */
+  blocked:
+    | { kind: 'unavailable'; sentence: string }
+    | { kind: 'checking' }
+    | { kind: 'needs-name' }
+    | null;
 }
+
+/** Shown while the host asks the git server whether it takes this browser's commits. */
+export const GIT_CHECKING_TEXT = 'Checking whether the server takes commits…';
 
 export const gitSaveForm = (input: {
   target: NonNullable<VcsState['target']>;
-  /** `VcsState.saveUnavailable`; absent (an older host) reads as available. */
+  /** `VcsState.saveUnavailable`: the host's sentence, or null when saving is
+   *  available. Absent while the host is still asking the commit gates, which it
+   *  also says with `canPushUpstream: null`. */
   saveUnavailable: string | null | undefined;
+  canPushUpstream: boolean | null | undefined;
   mode: ContributeMode;
   branchName: string;
 }): GitSaveForm => {
@@ -70,6 +81,9 @@ export const gitSaveForm = (input: {
   // A tag or commit has no direct commit: the mode is a new branch whatever was asked.
   const mode: ContributeMode = direct ? input.mode : 'pr';
   const unavailable = input.saveUnavailable ?? null;
+  // The host omits saveUnavailable until the gates answer, and says so with a null
+  // canPushUpstream: the save waits rather than being offered before the answer.
+  const checking = input.saveUnavailable === undefined && input.canPushUpstream === null;
   return {
     direct,
     nonBranchNote: onBranch
@@ -79,7 +93,9 @@ export const gitSaveForm = (input: {
     blocked:
       unavailable !== null
         ? { kind: 'unavailable', sentence: unavailable }
-        : mode === 'pr' && input.branchName.trim() === ''
+        : checking
+          ? { kind: 'checking' }
+          : mode === 'pr' && input.branchName.trim() === ''
           ? { kind: 'needs-name' }
           : null,
   };

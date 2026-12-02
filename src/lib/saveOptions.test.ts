@@ -117,15 +117,15 @@ describe('gitSaveForm (R3-1434)', () => {
   });
 
   it('a branch offers the commit to it, labelled with its name, and the new branch', () => {
-    const form = gitSaveForm({ target: target('branch', 'master'), saveUnavailable: null, mode: 'direct', branchName: '' });
+    const form = gitSaveForm({ target: target('branch', 'master'), saveUnavailable: null, canPushUpstream: true, mode: 'direct', branchName: '' });
     expect(form).toEqual({ direct: { label: 'Commit to master' }, nonBranchNote: null, saveLabel: 'Commit to master', blocked: null });
-    expect(gitSaveForm({ target: target('branch', 'master'), saveUnavailable: null, mode: 'pr', branchName: 'x' }).saveLabel).toBe(
+    expect(gitSaveForm({ target: target('branch', 'master'), saveUnavailable: null, canPushUpstream: true, mode: 'pr', branchName: 'x' }).saveLabel).toBe(
       GIT_NEW_BRANCH_LABEL,
     );
   });
 
   it.each(['tag', 'commit'] as const)('a %s offers only a new branch, says why, and waits for a name', (refKind) => {
-    const form = gitSaveForm({ target: target(refKind, 'v1'), saveUnavailable: null, mode: 'direct', branchName: '' });
+    const form = gitSaveForm({ target: target(refKind, 'v1'), saveUnavailable: null, canPushUpstream: true, mode: 'direct', branchName: '' });
     expect(form.direct).toBeNull();
     expect(form.nonBranchNote).toBe(`This copy is a ${refKind}, which cannot be committed to: commit to a new branch.`);
     expect(form.saveLabel).toBe(GIT_NEW_BRANCH_LABEL);
@@ -134,24 +134,32 @@ describe('gitSaveForm (R3-1434)', () => {
 
   it("the host's sentence blocks the save, before a missing name does", () => {
     const why = 'The git-serve server does not take commits: it was not started with --allow-commit.';
-    expect(gitSaveForm({ target: target('branch'), saveUnavailable: why, mode: 'pr', branchName: '' }).blocked).toEqual({
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: why, canPushUpstream: false, mode: 'pr', branchName: '' }).blocked).toEqual({
       kind: 'unavailable',
       sentence: why,
     });
-    expect(gitSaveForm({ target: target('branch'), saveUnavailable: why, mode: 'direct', branchName: '' }).blocked).toEqual({
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: why, canPushUpstream: false, mode: 'direct', branchName: '' }).blocked).toEqual({
       kind: 'unavailable',
       sentence: why,
     });
   });
 
-  it('an older host (no saveUnavailable) reads as available', () => {
-    expect(gitSaveForm({ target: target('branch'), saveUnavailable: undefined, mode: 'direct', branchName: '' }).blocked).toBeNull();
+  it('while the host asks the commit gates (no saveUnavailable, canPushUpstream null), the save waits (2-r2-0)', () => {
+    expect(
+      gitSaveForm({ target: target('branch'), saveUnavailable: undefined, canPushUpstream: null, mode: 'direct', branchName: '' })
+        .blocked,
+    ).toEqual({ kind: 'checking' });
+    // The gates answer before a missing name is the reason.
+    expect(
+      gitSaveForm({ target: target('branch'), saveUnavailable: undefined, canPushUpstream: null, mode: 'pr', branchName: '' })
+        .blocked,
+    ).toEqual({ kind: 'checking' });
   });
 
   it('a new branch with only whitespace for a name waits; a named one does not', () => {
-    expect(gitSaveForm({ target: target('branch'), saveUnavailable: null, mode: 'pr', branchName: '  ' }).blocked).toEqual({
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: null, canPushUpstream: true, mode: 'pr', branchName: '  ' }).blocked).toEqual({
       kind: 'needs-name',
     });
-    expect(gitSaveForm({ target: target('branch'), saveUnavailable: null, mode: 'pr', branchName: 'topic' }).blocked).toBeNull();
+    expect(gitSaveForm({ target: target('branch'), saveUnavailable: null, canPushUpstream: true, mode: 'pr', branchName: 'topic' }).blocked).toBeNull();
   });
 });

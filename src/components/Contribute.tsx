@@ -18,6 +18,7 @@ import { recoveryPlan, type RecoveryPlan } from "../lib/recovery";
 import {
   BRANCH_NAME_PLACEHOLDER,
   GIT_BRANCH_NAME_PLACEHOLDER,
+  GIT_CHECKING_TEXT,
   GIT_COMMITTING_LABEL,
   GIT_NEW_BRANCH_LABEL,
   gitSaveForm,
@@ -122,7 +123,13 @@ export default function Contribute() {
   // to the loaded branch.
   const gitForm =
     git && vcs.target
-      ? gitSaveForm({ target: vcs.target, saveUnavailable: vcs.saveUnavailable, mode, branchName })
+      ? gitSaveForm({
+          target: vcs.target,
+          saveUnavailable: vcs.saveUnavailable,
+          canPushUpstream: vcs.canPushUpstream,
+          mode,
+          branchName,
+        })
       : null;
   const directHidden = gitForm ? gitForm.direct === null : openPR !== null || nonBranchTarget || noPush;
   // A hidden radio can't stay checked (same render-time adjustment as above).
@@ -445,6 +452,11 @@ export default function Contribute() {
       {gitForm?.blocked?.kind === "unavailable" && (
         <div className="ct-note" role="status">
           {gitForm.blocked.sentence}
+        </div>
+      )}
+      {gitForm?.blocked?.kind === "checking" && (
+        <div className="ct-note" role="status">
+          {GIT_CHECKING_TEXT}
         </div>
       )}
 

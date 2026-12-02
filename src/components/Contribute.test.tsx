@@ -865,6 +865,15 @@ describe("Contribute on a git target (R3-1434)", () => {
     ).toBe(true);
   });
 
+  it("while the host asks the commit gates, the save waits and says so (2-r2-0)", () => {
+    const vcs: Record<string, unknown> = gitVcs({ canPushUpstream: null });
+    delete vcs.saveUnavailable;
+    sdk.__setVcs(vcs);
+    render(<Contribute />);
+    expect(screen.getByText("Checking whether the server takes commits…")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Commit to master" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("a moved branch offers Refresh and retry (refreshFirst) and a new branch", async () => {
     sdk.__setVcs(gitVcs());
     sdk.__setEvents([
