@@ -9,10 +9,11 @@
 // (SDK `openExternal`, R3-619): the host validates the URL, confirms the
 // destination in its own chrome, and opens a real tab.
 //
-// The `href` stays on the anchor: copy-link and middle-click are gestures the
-// sandbox does allow, and with no host at all (`vite dev`) the anchor's own
-// navigation is the correct behaviour (the same no-host fallback
-// `platformLink.tsx` documents).
+// The `href` stays on the anchor for copy-link, and because with no host at all
+// (`vite dev`) the anchor's own navigation is the correct behaviour (the same
+// no-host fallback `platformLink.tsx` documents). A click with Ctrl, Cmd or Shift
+// arrives here too and goes to the host, which opens a tab. A middle-click is the
+// browser's, and a sealed frame does not load a page that way (IR-385).
 //
 // Timing note (why preventDefault is synchronous): the host's answer is a
 // postMessage round-trip — a macrotask — and an anchor's default navigation
