@@ -6,8 +6,8 @@
 // opened page runs at an opaque origin and anything that signs in or posts
 // fails there — the GitHub App install flow refused its own re-authentication
 // form from such a tab. The link therefore asks the HOST to open it
-// (SDK `openExternal`, R3-619): the host validates the URL, confirms the
-// destination in its own chrome, and opens a real tab.
+// (SDK `openExternal`, R3-619): the host validates the URL and opens a real tab.
+// It asks the user first only for an unusual address or a restricted app.
 //
 // The `href` stays on the anchor for copy-link, and because with no host at all
 // (`vite dev`) the anchor's own navigation is the correct behaviour (the same
@@ -28,9 +28,7 @@ import { openExternal, type OpenExternalErrorCode } from "@immediately-run/sdk";
 
 /** The no-host rejection's stable shape: the SDK's transport layer throws an
  *  UNCODED Error with this message when no host runtime exists (vite dev).
- *  Matched on the message — the SDK exports no code for it, and no public
- *  synchronous host probe exists today (TinkerableContext is not exported).
- *  If the SDK gains either, use it and delete this. */
+ *  Matched on the message, because the SDK exports no code for it. */
 const NO_HOST_TRANSPORT = "no host transport";
 
 /**
