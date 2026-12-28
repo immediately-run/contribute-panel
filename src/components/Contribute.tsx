@@ -202,6 +202,7 @@ export default function Contribute() {
       // invalid — the bail is the guard for those paths, wedging nothing.
       if (!opts.ok) return;
       setPhase({ kind: "running", stage: "starting" });
+      setLinkError(null);
       // The done event carries neither mode nor branchName (the wire shape),
       // so the success copy keys on facts captured HERE: the openPR at run
       // start (an update, not a fresh open) and the commit-pushed ref.
@@ -300,7 +301,7 @@ export default function Contribute() {
         });
       }
     },
-    [message, branchName, mode, forceUpdate, transcriptRequested, openPR, targetRef, git],
+    [message, branchName, mode, forceUpdate, transcriptRequested, openPR, targetRef, git, setLinkError],
   );
 
   const errorHint = useMemo(() => {

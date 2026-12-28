@@ -49,6 +49,7 @@ const sdk = (await import("@immediately-run/sdk")) as unknown as {
   __setEvents: (events: Record<string, unknown>[]) => void;
   __setVcs: (next: Record<string, unknown>) => void;
   contribute: ReturnType<typeof vi.fn>;
+  openExternal: ReturnType<typeof vi.fn>;
 };
 
 afterEach(() => {
@@ -964,5 +965,23 @@ describe("Contribute on a git target (R3-1434)", () => {
     await screen.findByText(/Committed/);
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText(/ccccccc/)).toBeTruthy();
+  });
+});
+
+describe("a refused outward link (IR-385)", () => {
+  it("the next save clears its message", async () => {
+    sdk.__setVcs({ target: { provider: "github", namespace: "x", repository: "y", ref: "main", refKind: "branch" } });
+    sdk.__setEvents([
+      { stage: "install-required", installUrl: "https://github.com/apps/a/installations/new", targetOwner: "x", targetRepo: "y" },
+    ]);
+    sdk.openExternal.mockRejectedValueOnce(Object.assign(new Error("refused"), { code: "unknown" }));
+    render(<Contribute />);
+    fireEvent.click(saveButton());
+    fireEvent.click(await screen.findByRole("link", { name: "Install…" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("refused");
+    sdk.__setEvents([{ stage: "done", commitSha: "c".repeat(40) }]);
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    await screen.findByRole("link", { name: "ccccccc" });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

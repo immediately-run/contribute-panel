@@ -6,13 +6,14 @@
 // opened page runs at an opaque origin and anything that signs in or posts
 // fails there — the GitHub App install flow refused its own re-authentication
 // form from such a tab. The link therefore asks the HOST to open it
-// (SDK `openExternal`, R3-619): the host validates the URL, confirms the
-// destination in its own chrome, and opens a real tab.
+// (SDK `openExternal`, R3-619): the host validates the URL and opens a real tab.
+// It asks the user first only for an unusual address or a restricted app.
 //
-// The `href` stays on the anchor: copy-link and middle-click are gestures the
-// sandbox does allow, and with no host at all (`vite dev`) the anchor's own
-// navigation is the correct behaviour (the same no-host fallback
-// `platformLink.tsx` documents).
+// The `href` stays on the anchor for copy-link, and because with no host at all
+// (`vite dev`) the anchor's own navigation is the correct behaviour (the same
+// no-host fallback `platformLink.tsx` documents). A click with Ctrl, Cmd or Shift
+// arrives here too and goes to the host, which opens a tab. A middle-click is the
+// browser's, and a sealed frame does not load a page that way (IR-385).
 //
 // Timing note (why preventDefault is synchronous): the host's answer is a
 // postMessage round-trip — a macrotask — and an anchor's default navigation
@@ -27,9 +28,7 @@ import { openExternal, type OpenExternalErrorCode } from "@immediately-run/sdk";
 
 /** The no-host rejection's stable shape: the SDK's transport layer throws an
  *  UNCODED Error with this message when no host runtime exists (vite dev).
- *  Matched on the message — the SDK exports no code for it, and no public
- *  synchronous host probe exists today (TinkerableContext is not exported).
- *  If the SDK gains either, use it and delete this. */
+ *  Matched on the message, because the SDK exports no code for it. */
 const NO_HOST_TRANSPORT = "no host transport";
 
 /**
